@@ -1,0 +1,169 @@
+---
+title: "Caso Práctico: Diseño de un Proyecto de Análisis de Datos Deportivos"
+subtitle: "Programación y Análisis de Datos Deportivos, Máster en Análisis de Datos Deportivos"
+author: "Elena Corbalán Gómez"
+date: "6-11-2026"
+format:
+  docx:
+    reference-doc: plantilla_verde.docx
+lang: es
+---
+
+## 1. Título
+
+¿Se juega igual en todas partes? Unificación y ralentización de las superficies en el tenis ATP (2006-2026)
+
+## 2. Objetivo del análisis
+
+En los últimos años, grandes tenistas, tanto retirados (Roger Federer) como en activo (Alexander Zverev), han expresado su descontento con la velocidad de las pistas. Federer sostuvo en septiembre de 2025 que las pistas se han vuelto demasiado parecidas, y Zverev apoyó esa crítica en el Masters de Shanghái en octubre de 2025 ([Sky Sports](https://www.skysports.com/tennis/news/13443960/alexander-zverev-calls-out-favouritism-towards-worlds-top-two-carlos-alcaraz-and-jannik-sinner)). Según esta visión, ya no es necesario dominar técnicas distintas para cada superficie y el juego se ha vuelto más lento, lo que resta importancia al saque.
+
+El objetivo es comprobar con datos si esto es cierto, mediante tres preguntas:
+
+1. **Convergencia:** ¿se han reducido las diferencias de velocidad entre tierra, hierba y pista dura?
+2. **Ralentización:** ¿es el circuito en su conjunto más lento que hace veinte años?
+3. **Especialistas:** ¿rinden hoy los jugadores de forma más parecida en todas las superficies?
+
+**Relevancia:** las respuestas pueden orientar a entrenadores en la planificación de la temporada y el estilo de juego, y a los torneos en la elección de superficie y pelotas. También permiten contrastar una opinión muy extendida con evidencia.
+
+## 3. Datos necesarios
+
+**Alcance:** cuadros finales individuales masculinos ATP (Grand Slam, Masters 1000, ATP 500, ATP 250 y ATP Finals), temporadas 2006-2026.
+
+| Variables | Fuente | Formato |
+|---|---|---|
+| Torneo, fecha, superficie, ronda, marcador, duración | [TennisMyLife](https://github.com/Tennismylife/TML-Database) y [copia de archivo de los datos de Jeff Sackmann](https://github.com/Aneeshers/tennis-sackmann-archive) | CSV |
+| Puntos al saque, saques directos, dobles faltas, puntos ganados con primer y segundo saque | Las mismas | CSV |
+| Court Pace Index (CPI) por torneo y año | courtspeed.com o publicaciones de Tennis TV (*web scraping* o carga manual) | HTML → CSV |
+| Índice de velocidad por torneo, como referencia externa | [Tennis Abstract](https://tennisabstract.com/reports/atp_surface_speed.html) | HTML → CSV |
+| Longitud de los puntos, *winners* y errores no forzados (muestra parcial) | Match Charting Project y datos punto a punto de Grand Slam | CSV |
+
+Sobre la disponibilidad de los datos:
+
+- El **CPI** se calcula a partir del bote registrado por Hawk-Eye (fricción y restitución), no a partir de las estadísticas del partido. Su cobertura es limitada: aproximadamente desde 2012 y solo para Grand Slam, Masters 1000 y ATP Finals, con huecos. No sirve como fuente única.
+- Por eso la medida principal será un **índice propio basado en el saque**, calculable para todos los torneos. El CPI se usará para validarlo.
+- El repositorio original de Sackmann ya no está disponible, así que se usará una copia de archivo (hasta junio de 2026) y TennisMyLife para completar la temporada. Los datos de Sackmann tienen licencia CC BY-NC-SA 4.0: uso no comercial y con atribución.
+
+## 4. Transformaciones y limpieza
+
+| Problema previsto | Solución |
+|---|---|
+| Nombres de torneo distintos entre fuentes o años | Tabla de equivalencias con un identificador único por sede |
+| Sedes que alternan (Montreal y Toronto) o cambian de superficie | Tratar cada combinación de sede y superficie por separado |
+| Partidos duplicados al unir fuentes | `distinct()` por torneo, año, ronda y jugadores |
+| Retiradas, *walkovers* y partidos sin estadísticas | Excluirlos y registrar cuántos se pierden por año |
+| Partidos al mejor de cinco sets frente a tres | Usar **proporciones por punto al saque**, no totales por partido ni por set |
+| Copa Davis, United Cup y Laver Cup | Excluirlas por su formato y sedes variables |
+| Pista de moqueta, que desaparece del circuito durante el periodo | Excluirla de la comparación entre superficies |
+| Pista dura cubierta y al aire libre | Analizarlas como categorías separadas |
+
+**Variables derivadas:**
+
+- `pct_aces` = saques directos / puntos al saque.
+- `pct_saque` = puntos ganados al saque / puntos al saque.
+- `min_por_punto` = duración / puntos jugados.
+- `indice_velocidad` = saques directos observados / esperados según quién saca y quién resta. Un valor mayor que 1 indica una pista más rápida que la media de esa temporada.
+
+Este índice es **relativo a cada año**, por lo que sirve para medir la convergencia (pregunta 1) pero no la ralentización general. Para la pregunta 2 se usarán las medidas absolutas (`pct_aces`, `pct_saque`, `min_por_punto` y CPI).
+
+Se trabajará en R con `readr`, `dplyr`, `tidyr`, `stringr` y `lubridate` (del *tidyverse*), y `rvest` para el *web scraping*.
+
+```r
+velocidad <- partidos |>
+  filter(!str_detect(score, "RET|W/O"), w_svpt > 0, l_svpt > 0) |>
+  group_by(anio, surface, tourney_name) |>
+  summarise(
+    puntos    = sum(w_svpt + l_svpt),
+    pct_aces  = sum(w_ace + l_ace) / puntos,
+    pct_saque = sum(w_1stWon + w_2ndWon + l_1stWon + l_2ndWon) / puntos,
+    .groups   = "drop"
+  )
+```
+
+## 5. Análisis y herramientas
+
+**Métodos:**
+
+- **Descriptiva:** media (ponderada por puntos jugados) y desviación estándar por año y superficie.
+- **Convergencia:** evolución anual de la distancia entre las medias de las superficies y de la desviación estándar entre torneos. Si hay unificación, ambas deberían disminuir.
+- **Tendencia:** regresión lineal de cada métrica sobre el año, con su intervalo de confianza.
+- **Especialistas:** para jugadores con un mínimo de partidos en cada superficie, diferencia entre su mejor y su peor porcentaje de victorias, y cómo cambia por temporada.
+- **Validación:** correlación de Spearman entre el índice propio, el CPI y el de Tennis Abstract.
+
+**Librerías:** `dplyr`, `ggplot2` y `broom` en R.
+
+**Limitaciones:** los saques directos dependen también de las pelotas, la altitud, el clima y la evolución de los jugadores. El tiempo por punto incluye las pausas, afectadas por cambios de reglamento. El análisis describe las **condiciones de juego**, no solo la superficie, y no demuestra intencionalidad de los torneos.
+
+**Uso de LLM**
+
+El LLM no calculará nada ni aportará datos: solo redactará una interpretación de las tablas ya obtenidas, para hacer los resultados comprensibles a un público no técnico. Así se reduce el riesgo de que invente cifras.
+
+```text
+Eres analista de datos de tenis. Te paso una tabla en CSV con, por año y
+superficie: índice de velocidad, % de saques directos, % de puntos ganados
+al saque, minutos por punto y número de partidos.
+
+Tarea:
+1. Di si las diferencias entre superficies han aumentado, disminuido o no
+   muestran una tendencia clara.
+2. Di si el circuito se ha vuelto más lento, usando solo las medidas absolutas.
+3. Resume las conclusiones para un entrenador en un máximo de 150 palabras.
+
+Reglas: usa únicamente los datos de la tabla, cita la cifra que apoya cada
+conclusión, señala los años con pocos partidos y responde "no se puede
+concluir" cuando los datos no basten. No atribuyas causas.
+
+Tabla:
+{tabla_resumen}
+```
+
+Las respuestas se revisarán manualmente comparando cada cifra con la tabla original.
+
+## 6. Visualización y comunicación
+
+| Gráfico | Qué muestra |
+|---|---|
+| Líneas por superficie con banda de confianza | Pregunta 1: ¿se acercan las líneas? |
+| Línea de la desviación estándar entre torneos | Pregunta 1: ¿disminuye la dispersión? |
+| Líneas de `pct_aces`, `pct_saque` y `min_por_punto` | Pregunta 2: evolución del circuito completo |
+| Mapa de calor torneo × año | Qué torneos concretos han cambiado |
+| Diagramas de caja por periodos de cinco años | Pregunta 3: diferencias de rendimiento entre superficies |
+| Dispersión del índice propio frente al CPI | Fiabilidad del índice |
+
+Los resultados se presentarán en un informe reproducible en **Quarto** con introducción (incluidas las declaraciones de los profesionales y sus referencias), datos, metodología, resultados, limitaciones y conclusiones, con el código y los gráficos integrados.
+
+## 7. Gestión del proyecto
+
+**Organización:**
+
+```text
+tenis-superficies/
+├── data/
+│   ├── raw/          # descargas originales, sin modificar
+│   └── processed/    # datos limpios
+├── codigo/
+│   ├── 01_importar.R
+│   ├── 02_limpiar.R
+│   ├── 03_analizar.R
+│   └── 04_graficos.R
+├── report/
+│   └── informe.qmd
+├── logs/
+├── renv.lock
+└── README.md
+```
+
+**Control de versiones:** repositorio en GitHub, con commits desde Positron por etapas (importación, limpieza, análisis, visualización e informe) y mensajes descriptivos. El `README.md` explicará las fuentes, las licencias y cómo reproducir el proyecto, `renv` fijará las versiones de los paquetes y `.gitignore` excluirá los *logs* y los archivos temporales.
+
+**Errores y logs:** las descargas y lecturas irán dentro de `tryCatch()`, y el paquete `logger` registrará los fallos. También se comprobará tras cada etapa que existen las columnas esperadas y que ningún porcentaje queda fuera del rango 0-1. Si falla el *scraping*, se usará la última copia guardada en `data/raw/`.
+
+```r
+leer_partidos <- function(ruta) {
+  tryCatch(
+    readr::read_csv(ruta, show_col_types = FALSE),
+    error = function(e) {
+      logger::log_error("No se pudo leer {ruta}: {conditionMessage(e)}")
+      NULL
+    }
+  )
+}
+```
