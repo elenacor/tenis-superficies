@@ -5,7 +5,7 @@ author: "Elena Corbalán Gómez"
 date: "6-11-2026"
 format:
   docx:
-    reference-doc: plantilla_verde.docx
+    reference-doc: plantilla_verde 2.docx
 lang: es
 ---
 
@@ -151,8 +151,11 @@ tenis-superficies/
 ├── renv.lock
 └── README.md
 ```
+**Repositorio:** [github.com/TU_USUARIO/tenis-superficies](https://github.com/elenacor/tenis-superficies.git)
 
 **Control de versiones:** repositorio en GitHub, con commits desde Positron por etapas (importación, limpieza, análisis, visualización e informe) y mensajes descriptivos. El `README.md` explicará las fuentes, las licencias y cómo reproducir el proyecto, `renv` fijará las versiones de los paquetes y `.gitignore` excluirá los *logs* y los archivos temporales.
+
+**Organización:**
 
 **Errores y logs:** las descargas y lecturas irán dentro de `tryCatch()`, y el paquete `logger` registrará los fallos. También se comprobará tras cada etapa que existen las columnas esperadas y que ningún porcentaje queda fuera del rango 0-1. Si falla el *scraping*, se usará la última copia guardada en `data/raw/`.
 
